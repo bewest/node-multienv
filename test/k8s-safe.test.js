@@ -45,7 +45,11 @@ var out = safe.error(e404);
 clean('error()', out);
 assert.ok(out instanceof Error);
 assert.strictEqual(out.statusCode, 404);
-assert.deepStrictEqual(JSON.parse(JSON.stringify(out)), {
+var sent = JSON.parse(JSON.stringify(out));
+assert.deepStrictEqual(sent.response.body, status404);
+assert.strictEqual(sent.response.statusCode, 404);
+delete sent.response;
+assert.deepStrictEqual(sent, {
   name: 'HttpError', statusCode: 404, code: 'NotFound', message: 'configmaps "x" not found', body: status404,
 });
 assert.strictEqual(String(out), 'HttpError: configmaps "x" not found');
@@ -75,7 +79,14 @@ var list = { kind: 'List', apiVersion: 'v1', metadata: { resourceVersion: '7' },
 var result = { response: fakeResponse(200, list), body: list };
 assert.ok(JSON.stringify(result).indexOf(TOKEN) > -1, 'fixture should leak via JSON');
 clean('wrapped()', safe.wrapped(result));
-assert.deepStrictEqual(safe.wrapped(result), { body: list });
+var w = JSON.parse(JSON.stringify(safe.wrapped(result)));
+assert.deepStrictEqual(w.body, list);
+assert.deepStrictEqual(w.response.body, list);   // scripts read response.body.items
+assert.strictEqual(w.response.statusCode, 200);
+var auth = Object.keys(w.response.request.headers).filter(function (h) { return /^authorization$/i.test(h); });
+assert.strictEqual(auth.length, 1);
+assert.strictEqual(w.response.request.headers[auth[0]], '[removed]');
+clean('wrapped(credentials in the url)', safe.wrapped({ response: { request: { uri: { auth: 'u:' + TOKEN, href: 'http://u:' + TOKEN + '@h/' } } }, body: list }));
 assert.strictEqual(safe.body(result), list);
 clean('summary_result()', safe.summary_result(result));
 assert.deepStrictEqual(safe.summary_result(result), { statusCode: 200, kind: 'List', name: undefined, resourceVersion: '7' });

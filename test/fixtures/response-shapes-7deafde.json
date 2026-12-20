@@ -1,0 +1,998 @@
+{
+ "i01": {
+  "request": "GET /environs/tenant-a",
+  "shape": {
+   "apiVersion": "string",
+   "custom_env": {
+    "DISPLAY_UNITS": "string",
+    "WEB_NAME": "string"
+   },
+   "kind": "string",
+   "metadata": {
+    "annotations": {
+     "managed-by": "string"
+    },
+    "labels": {
+     "app": "string",
+     "managed": "string"
+    },
+    "name": "string"
+   },
+   "state": "string"
+  }
+ },
+ "i02": {
+  "request": "GET /environs/tenant-a/",
+  "shape": {
+   "code": "string",
+   "message": "string"
+  }
+ },
+ "i03": {
+  "request": "GET /environs/tenant-a/env",
+  "shape": {
+   "DISPLAY_UNITS": "string",
+   "WEB_NAME": "string"
+  }
+ },
+ "i04": {
+  "request": "GET /environs/tenant-a/env/DISPLAY_UNITS",
+  "shape": "string"
+ },
+ "i05": {
+  "request": "GET /environs/missing",
+  "shape": {
+   "body": {
+    "apiVersion": "string",
+    "code": "number",
+    "kind": "string",
+    "message": "string",
+    "metadata": {},
+    "reason": "string",
+    "status": "string"
+   },
+   "name": "string",
+   "response": {
+    "body": {
+     "apiVersion": "string",
+     "code": "number",
+     "kind": "string",
+     "message": "string",
+     "metadata": {},
+     "reason": "string",
+     "status": "string"
+    },
+    "headers": {
+     "connection": "string",
+     "content-type": "string",
+     "date": "string",
+     "transfer-encoding": "string"
+    },
+    "request": {
+     "headers": {
+      "Accept": "string",
+      "Authorization": "string"
+     },
+     "method": "string",
+     "uri": {
+      "auth": "null",
+      "hash": "null",
+      "host": "string",
+      "hostname": "string",
+      "href": "string",
+      "path": "string",
+      "pathname": "string",
+      "port": "string",
+      "protocol": "string",
+      "query": "null",
+      "search": "null",
+      "slashes": "boolean"
+     }
+    },
+    "statusCode": "number"
+   },
+   "statusCode": "number"
+  }
+ },
+ "i06": {
+  "request": "POST /environs/tenant-b",
+  "shape": {
+   "DISPLAY_UNITS": "string",
+   "WEB_NAME": "string",
+   "state": "string"
+  }
+ },
+ "i07": {
+  "request": "POST /environs/tenant-b?Q=1",
+  "shape": {
+   "DISPLAY_UNITS": "string",
+   "Q": "string",
+   "WEB_NAME": "string",
+   "state": "string"
+  }
+ },
+ "i08": {
+  "request": "POST /environs/tenant-b/env/EXTRA",
+  "shape": "string"
+ },
+ "i09": {
+  "request": "GET /inspect/tenant-b",
+  "shape": {
+   "data": {
+    "DISPLAY_UNITS": "string",
+    "EXTRA": "string",
+    "Q": "string",
+    "WEB_NAME": "string"
+   },
+   "kind": "string",
+   "metadata": {
+    "labels": {
+     "app": "string",
+     "managed": "string"
+    },
+    "name": "string",
+    "namespace": "string",
+    "resourceVersion": "string",
+    "uid": "string"
+   }
+  }
+ },
+ "i10": {
+  "request": "GET /inspect/tenant-b/env",
+  "shape": {
+   "DISPLAY_UNITS": "string",
+   "EXTRA": "string",
+   "Q": "string",
+   "WEB_NAME": "string"
+  }
+ },
+ "i11": {
+  "request": "POST /inspect/tenant-c",
+  "shape": {
+   "DISPLAY_UNITS": "string",
+   "WEB_NAME": "string"
+  }
+ },
+ "i12": {
+  "request": "DELETE /inspect/tenant-c",
+  "shape": "string"
+ },
+ "i13": {
+  "request": "DELETE /environs/tenant-b",
+  "shape": "string"
+ },
+ "i14": {
+  "request": "DELETE /environs/tenant-b",
+  "shape": {
+   "body": {
+    "apiVersion": "string",
+    "code": "number",
+    "kind": "string",
+    "message": "string",
+    "metadata": {},
+    "reason": "string",
+    "status": "string"
+   },
+   "name": "string",
+   "response": {
+    "body": {
+     "apiVersion": "string",
+     "code": "number",
+     "kind": "string",
+     "message": "string",
+     "metadata": {},
+     "reason": "string",
+     "status": "string"
+    },
+    "headers": {
+     "connection": "string",
+     "content-type": "string",
+     "date": "string",
+     "transfer-encoding": "string"
+    },
+    "request": {
+     "headers": {
+      "Accept": "string",
+      "Authorization": "string",
+      "content-length": "number"
+     },
+     "method": "string",
+     "uri": {
+      "auth": "null",
+      "hash": "null",
+      "host": "string",
+      "hostname": "string",
+      "href": "string",
+      "path": "string",
+      "pathname": "string",
+      "port": "string",
+      "protocol": "string",
+      "query": "null",
+      "search": "null",
+      "slashes": "boolean"
+     }
+    },
+    "statusCode": "number"
+   },
+   "statusCode": "number"
+  }
+ },
+ "i15": {
+  "request": "POST /environs/tenant-d",
+  "shape": {
+   "code": "string",
+   "message": "string"
+  }
+ },
+ "i16": {
+  "request": "GET /nope",
+  "shape": {
+   "code": "string",
+   "message": "string"
+  }
+ },
+ "c01": {
+  "request": "GET /about/server/status",
+  "shape": {
+   "host": "string",
+   "ok": "boolean",
+   "status": "string"
+  }
+ },
+ "c02": {
+  "request": "GET /healthchecks/controller/self/10.0.9.9",
+  "shape": {
+   "host": "string",
+   "ok": "boolean",
+   "status": "string"
+  }
+ },
+ "c03": {
+  "request": "GET /healthchecks/controller/self/10.9.9.9",
+  "shape": {
+   "host": "string",
+   "ok": "boolean",
+   "status": "string"
+  }
+ },
+ "c04": {
+  "request": "GET /healthchecks/pod/tenant-a/assigned/podIP/10.0.1.5",
+  "shape": {
+   "ok": "boolean",
+   "status": "string"
+  }
+ },
+ "c05": {
+  "request": "GET /healthchecks/pod/tenant-a/assigned/podIP/10.9.9.9",
+  "shape": {
+   "ok": "boolean",
+   "result": [
+    "string"
+   ],
+   "status": "string"
+  }
+ },
+ "c06": {
+  "request": "GET /healthchecks/pod/missing/assigned/podIP/10.0.1.5",
+  "shape": {
+   "code": "string",
+   "message": "string"
+  }
+ },
+ "c07": {
+  "request": "GET /deployments",
+  "shape": {
+   "body": {
+    "apiVersion": "string",
+    "items": [
+     {
+      "apiVersion": "string",
+      "kind": "string",
+      "metadata": {
+       "labels": {
+        "app": "string",
+        "internal_name": "string",
+        "managed": "string"
+       },
+       "name": "string"
+      },
+      "spec": {
+       "replicas": "number",
+       "template": {
+        "metadata": "object"
+       }
+      }
+     }
+    ],
+    "kind": "string",
+    "metadata": {
+     "resourceVersion": "string"
+    }
+   },
+   "response": {
+    "body": {
+     "apiVersion": "string",
+     "items": [
+      {
+       "apiVersion": "string",
+       "kind": "string",
+       "metadata": {
+        "labels": "object",
+        "name": "string"
+       },
+       "spec": {
+        "replicas": "number",
+        "template": "object"
+       }
+      }
+     ],
+     "kind": "string",
+     "metadata": {
+      "resourceVersion": "string"
+     }
+    },
+    "headers": {
+     "connection": "string",
+     "content-type": "string",
+     "date": "string",
+     "transfer-encoding": "string"
+    },
+    "request": {
+     "headers": {
+      "Accept": "string",
+      "Authorization": "string"
+     },
+     "method": "string",
+     "uri": {
+      "auth": "null",
+      "hash": "null",
+      "host": "string",
+      "hostname": "string",
+      "href": "string",
+      "path": "string",
+      "pathname": "string",
+      "port": "string",
+      "protocol": "string",
+      "query": "string",
+      "search": "string",
+      "slashes": "boolean"
+     }
+    },
+    "statusCode": "number"
+   }
+  }
+ },
+ "c08": {
+  "request": "GET /deployments?limit=1",
+  "shape": {
+   "body": {
+    "apiVersion": "string",
+    "items": [
+     {
+      "apiVersion": "string",
+      "kind": "string",
+      "metadata": {
+       "labels": {
+        "app": "string",
+        "internal_name": "string",
+        "managed": "string"
+       },
+       "name": "string"
+      },
+      "spec": {
+       "replicas": "number",
+       "template": {
+        "metadata": "object"
+       }
+      }
+     }
+    ],
+    "kind": "string",
+    "metadata": {
+     "resourceVersion": "string"
+    }
+   },
+   "response": {
+    "body": {
+     "apiVersion": "string",
+     "items": [
+      {
+       "apiVersion": "string",
+       "kind": "string",
+       "metadata": {
+        "labels": "object",
+        "name": "string"
+       },
+       "spec": {
+        "replicas": "number",
+        "template": "object"
+       }
+      }
+     ],
+     "kind": "string",
+     "metadata": {
+      "resourceVersion": "string"
+     }
+    },
+    "headers": {
+     "connection": "string",
+     "content-type": "string",
+     "date": "string",
+     "transfer-encoding": "string"
+    },
+    "request": {
+     "headers": {
+      "Accept": "string",
+      "Authorization": "string"
+     },
+     "method": "string",
+     "uri": {
+      "auth": "null",
+      "hash": "null",
+      "host": "string",
+      "hostname": "string",
+      "href": "string",
+      "path": "string",
+      "pathname": "string",
+      "port": "string",
+      "protocol": "string",
+      "query": "string",
+      "search": "string",
+      "slashes": "boolean"
+     }
+    },
+    "statusCode": "number"
+   }
+  }
+ },
+ "c09": {
+  "request": "GET /deployments/tenant-a",
+  "shape": {
+   "apiVersion": "string",
+   "kind": "string",
+   "metadata": {
+    "labels": {
+     "app": "string",
+     "internal_name": "string",
+     "managed": "string"
+    },
+    "name": "string"
+   },
+   "spec": {
+    "replicas": "number",
+    "template": {
+     "metadata": {
+      "annotations": {}
+     }
+    }
+   },
+   "state": "string"
+  }
+ },
+ "c10": {
+  "request": "GET /deployments/missing",
+  "shape": {
+   "body": {
+    "apiVersion": "string",
+    "code": "number",
+    "kind": "string",
+    "message": "string",
+    "metadata": {},
+    "reason": "string",
+    "status": "string"
+   },
+   "name": "string",
+   "response": {
+    "body": {
+     "apiVersion": "string",
+     "code": "number",
+     "kind": "string",
+     "message": "string",
+     "metadata": {},
+     "reason": "string",
+     "status": "string"
+    },
+    "headers": {
+     "connection": "string",
+     "content-type": "string",
+     "date": "string",
+     "transfer-encoding": "string"
+    },
+    "request": {
+     "headers": {
+      "Accept": "string",
+      "Authorization": "string"
+     },
+     "method": "string",
+     "uri": {
+      "auth": "null",
+      "hash": "null",
+      "host": "string",
+      "hostname": "string",
+      "href": "string",
+      "path": "string",
+      "pathname": "string",
+      "port": "string",
+      "protocol": "string",
+      "query": "null",
+      "search": "null",
+      "slashes": "boolean"
+     }
+    },
+    "statusCode": "number"
+   },
+   "statusCode": "number"
+  }
+ },
+ "c11": {
+  "request": "GET /environs/tenant-a",
+  "shape": {
+   "apiVersion": "string",
+   "custom_env": {
+    "DISPLAY_UNITS": "string",
+    "WEB_NAME": "string"
+   },
+   "kind": "string",
+   "metadata": {
+    "annotations": {
+     "managed-by": "string"
+    },
+    "labels": {
+     "app": "string",
+     "managed": "string"
+    },
+    "name": "string"
+   },
+   "state": "string"
+  }
+ },
+ "c12": {
+  "request": "GET /configmaps",
+  "shape": {
+   "body": {
+    "apiVersion": "string",
+    "items": [
+     {
+      "apiVersion": "string",
+      "data": {
+       "DISPLAY_UNITS": "string",
+       "WEB_NAME": "string"
+      },
+      "kind": "string",
+      "metadata": {
+       "annotations": {
+        "managed-by": "string"
+       },
+       "labels": {
+        "app": "string",
+        "managed": "string"
+       },
+       "name": "string"
+      }
+     }
+    ],
+    "kind": "string",
+    "metadata": {
+     "resourceVersion": "string"
+    }
+   },
+   "response": {
+    "body": {
+     "apiVersion": "string",
+     "items": [
+      {
+       "apiVersion": "string",
+       "data": {
+        "DISPLAY_UNITS": "string",
+        "WEB_NAME": "string"
+       },
+       "kind": "string",
+       "metadata": {
+        "annotations": "object",
+        "labels": "object",
+        "name": "string"
+       }
+      }
+     ],
+     "kind": "string",
+     "metadata": {
+      "resourceVersion": "string"
+     }
+    },
+    "headers": {
+     "connection": "string",
+     "content-type": "string",
+     "date": "string",
+     "transfer-encoding": "string"
+    },
+    "request": {
+     "headers": {
+      "Accept": "string",
+      "Authorization": "string"
+     },
+     "method": "string",
+     "uri": {
+      "auth": "null",
+      "hash": "null",
+      "host": "string",
+      "hostname": "string",
+      "href": "string",
+      "path": "string",
+      "pathname": "string",
+      "port": "string",
+      "protocol": "string",
+      "query": "string",
+      "search": "string",
+      "slashes": "boolean"
+     }
+    },
+    "statusCode": "number"
+   }
+  }
+ },
+ "c13": {
+  "request": "GET /configmaps/tenant-a/metadata/labels",
+  "shape": {
+   "app": "string",
+   "managed": "string"
+  }
+ },
+ "c14": {
+  "request": "POST /configmaps/tenant-a/metadata/annotations/note",
+  "shape": {
+   "body": {
+    "apiVersion": "string",
+    "data": {
+     "DISPLAY_UNITS": "string",
+     "WEB_NAME": "string"
+    },
+    "kind": "string",
+    "metadata": {
+     "annotations": {
+      "managed-by": "string",
+      "note": "string"
+     },
+     "labels": {
+      "app": "string",
+      "managed": "string"
+     },
+     "name": "string",
+     "namespace": "string",
+     "resourceVersion": "string",
+     "uid": "string"
+    }
+   },
+   "response": {
+    "body": {
+     "apiVersion": "string",
+     "data": {
+      "DISPLAY_UNITS": "string",
+      "WEB_NAME": "string"
+     },
+     "kind": "string",
+     "metadata": {
+      "annotations": {
+       "managed-by": "string",
+       "note": "string"
+      },
+      "labels": {
+       "app": "string",
+       "managed": "string"
+      },
+      "name": "string",
+      "namespace": "string",
+      "resourceVersion": "string",
+      "uid": "string"
+     }
+    },
+    "headers": {
+     "connection": "string",
+     "content-type": "string",
+     "date": "string",
+     "transfer-encoding": "string"
+    },
+    "request": {
+     "headers": {
+      "Accept": "string",
+      "Authorization": "string",
+      "Content-Type": "string",
+      "content-length": "number"
+     },
+     "method": "string",
+     "uri": {
+      "auth": "null",
+      "hash": "null",
+      "host": "string",
+      "hostname": "string",
+      "href": "string",
+      "path": "string",
+      "pathname": "string",
+      "port": "string",
+      "protocol": "string",
+      "query": "null",
+      "search": "null",
+      "slashes": "boolean"
+     }
+    },
+    "statusCode": "number"
+   }
+  }
+ },
+ "c16": {
+  "request": "POST /sync/additions",
+  "shape": {
+   "body": {
+    "kind": "string",
+    "metadata": {
+     "annotations": {
+      "managed-by": "string"
+     },
+     "labels": {
+      "app": "string",
+      "internal_name": "string",
+      "managed": "string",
+      "role": "string"
+     },
+     "name": "string",
+     "namespace": "string",
+     "resourceVersion": "string",
+     "uid": "string"
+    },
+    "spec": {
+     "replicas": "number",
+     "selector": {
+      "matchLabels": {
+       "internal_name": "string"
+      }
+     },
+     "template": {
+      "metadata": {
+       "annotations": {
+        "managed-by": "string"
+       },
+       "labels": {
+        "app": "string",
+        "internal_name": "string",
+        "managed": "string",
+        "role": "string",
+        "tenant": "string"
+       },
+       "name": "string"
+      },
+      "spec": {
+       "containers": [
+        "object"
+       ],
+       "hostname": "string",
+       "nodeSelector": {
+        "doks.digitalocean.com/node-pool": "string"
+       },
+       "subdomain": "string"
+      }
+     }
+    }
+   },
+   "response": {
+    "body": {
+     "kind": "string",
+     "metadata": {
+      "annotations": {
+       "managed-by": "string"
+      },
+      "labels": {
+       "app": "string",
+       "internal_name": "string",
+       "managed": "string",
+       "role": "string"
+      },
+      "name": "string",
+      "namespace": "string",
+      "resourceVersion": "string",
+      "uid": "string"
+     },
+     "spec": {
+      "replicas": "number",
+      "selector": {
+       "matchLabels": {
+        "internal_name": "string"
+       }
+      },
+      "template": {
+       "metadata": {
+        "annotations": "object",
+        "labels": "object",
+        "name": "string"
+       },
+       "spec": {
+        "containers": [
+         "array"
+        ],
+        "hostname": "string",
+        "nodeSelector": "object",
+        "subdomain": "string"
+       }
+      }
+     }
+    },
+    "headers": {
+     "connection": "string",
+     "content-type": "string",
+     "date": "string",
+     "transfer-encoding": "string"
+    },
+    "request": {
+     "headers": {
+      "Accept": "string",
+      "Authorization": "string",
+      "content-length": "number",
+      "content-type": "string"
+     },
+     "method": "string",
+     "uri": {
+      "auth": "null",
+      "hash": "null",
+      "host": "string",
+      "hostname": "string",
+      "href": "string",
+      "path": "string",
+      "pathname": "string",
+      "port": "string",
+      "protocol": "string",
+      "query": "null",
+      "search": "null",
+      "slashes": "boolean"
+     }
+    },
+    "statusCode": "number"
+   }
+  }
+ },
+ "c17": {
+  "request": "POST /sync/updates",
+  "shape": {
+   "body": {
+    "kind": "string",
+    "metadata": {
+     "annotations": {
+      "managed-by": "string"
+     },
+     "labels": {
+      "app": "string",
+      "internal_name": "string",
+      "managed": "string",
+      "role": "string"
+     },
+     "name": "string",
+     "namespace": "string",
+     "resourceVersion": "string",
+     "uid": "string"
+    },
+    "spec": {
+     "replicas": "number",
+     "selector": {
+      "matchLabels": {
+       "internal_name": "string"
+      }
+     },
+     "template": {
+      "metadata": {
+       "annotations": {
+        "managed-by": "string"
+       },
+       "labels": {
+        "app": "string",
+        "internal_name": "string",
+        "managed": "string",
+        "role": "string",
+        "tenant": "string"
+       },
+       "name": "string"
+      },
+      "spec": {
+       "containers": [
+        "object"
+       ],
+       "hostname": "string",
+       "nodeSelector": {
+        "doks.digitalocean.com/node-pool": "string"
+       },
+       "subdomain": "string"
+      }
+     }
+    }
+   },
+   "response": {
+    "body": {
+     "kind": "string",
+     "metadata": {
+      "annotations": {
+       "managed-by": "string"
+      },
+      "labels": {
+       "app": "string",
+       "internal_name": "string",
+       "managed": "string",
+       "role": "string"
+      },
+      "name": "string",
+      "namespace": "string",
+      "resourceVersion": "string",
+      "uid": "string"
+     },
+     "spec": {
+      "replicas": "number",
+      "selector": {
+       "matchLabels": {
+        "internal_name": "string"
+       }
+      },
+      "template": {
+       "metadata": {
+        "annotations": "object",
+        "labels": "object",
+        "name": "string"
+       },
+       "spec": {
+        "containers": [
+         "array"
+        ],
+        "hostname": "string",
+        "nodeSelector": "object",
+        "subdomain": "string"
+       }
+      }
+     }
+    },
+    "headers": {
+     "connection": "string",
+     "content-type": "string",
+     "date": "string",
+     "transfer-encoding": "string"
+    },
+    "request": {
+     "headers": {
+      "Accept": "string",
+      "Authorization": "string",
+      "Content-Type": "string",
+      "content-length": "number"
+     },
+     "method": "string",
+     "uri": {
+      "auth": "null",
+      "hash": "null",
+      "host": "string",
+      "hostname": "string",
+      "href": "string",
+      "path": "string",
+      "pathname": "string",
+      "port": "string",
+      "protocol": "string",
+      "query": "null",
+      "search": "null",
+      "slashes": "boolean"
+     }
+    },
+    "statusCode": "number"
+   }
+  }
+ },
+ "c22": {
+  "request": "POST /environs/tenant-c",
+  "shape": {
+   "DISPLAY_UNITS": "string",
+   "WEB_NAME": "string",
+   "state": "string"
+  }
+ },
+ "c23": {
+  "request": "DELETE /environs/tenant-c",
+  "shape": "string"
+ },
+ "c24": {
+  "request": "GET /nope",
+  "shape": {
+   "code": "string",
+   "message": "string"
+  }
+ }
+}

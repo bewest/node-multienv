@@ -335,7 +335,7 @@ function configure (opts) {
           var stamped = annotations[CONFIG_RV];
           if (stamped == rv) {
             console.log("DEPLOYMENT ALREADY FROM THIS CONFIG, NOT RESTARTING", deploymentName, rv);
-            res.result = { body: existing };
+            res.result = k8s_safe.wrapped({ response: { statusCode: 200 }, body: existing });
             return next( );
           }
           if (!stamped && opts.MULTIENV_SYNC_UNSTAMPED == 'stamp') {

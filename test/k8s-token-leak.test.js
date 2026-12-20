@@ -35,6 +35,17 @@ var EXPECTED_STATUS = {
   c17: 200, c18: 200, c19: 200, c20: 204, c21: 200, c22: 200, c23: 200, c24: 404,
 };
 
+// Recorded by running 7deafde itself through test/request-matrix.js.
+var SHAPES = require('./fixtures/response-shapes-7deafde.json');
+
+function missing (was, is, at) {
+  if (was && typeof was === 'object') {
+    if (!is || typeof is !== 'object') { return [ at || '(body)' ]; }
+    return Object.keys(was).reduce(function (out, k) { return out.concat(missing(was[k], is[k], at ? at + '.' + k : k)); }, [ ]);
+  }
+  return was === is ? [ ] : [ at || '(body)' ];
+}
+
 function runMatrix (incluster) {
   var out = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'k8stoken-')), 'matrix.json');
   var env = Object.assign({ }, process.env, { MATRIX_ONLY: 'inspector,controller', MATRIX_OUT: out });
@@ -59,6 +70,13 @@ function check (label, m) {
     if (c.id in EXPECTED_STATUS && c.status !== EXPECTED_STATUS[c.id]) {
       failures.push(c.id + ' ' + c.method + ' ' + c.path + ': status ' + c.status + ', 7deafde gave ' + EXPECTED_STATUS[c.id]);
     }
+  });
+  // Callers depend on these shapes: every field 7deafde sent must still be there, with the same
+  // type. Extra fields are fine.
+  m.cases.forEach(function (c) {
+    if (!(c.id in SHAPES)) { return; }
+    var gone = missing(SHAPES[c.id].shape, c.body_shape, '');
+    if (gone.length) { failures.push(c.id + ' ' + c.method + ' ' + c.path + ': no longer sends ' + gone.slice(0, 4).join(', ')); }
   });
   Object.keys(EXPECTED_STATUS).forEach(function (id) {
     if (!m.cases.some(function (c) { return c.id == id; })) { failures.push(id + ': case missing'); }
