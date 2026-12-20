@@ -146,3 +146,62 @@ When the settings take effect:
   the image alone.
 
 Tests: `npm test` (runs `node --test`, needs Node >= 16.17).
+
+## `k8s-deployment-controller.js`: site defaults ConfigMap
+
+Optional, off by default. Env `MULTIENV_TENANT_DEFAULTS_CONFIGMAP` on the
+controller names one operator-managed ConfigMap in the tenants' namespace that
+supplies fleet-wide defaults (for example `TRUST_PROXY`) underneath every
+tenant's own settings. Unset or empty: rendered Deployments are unchanged. A
+value that is not a valid ConfigMap name stops the controller at boot.
+
+When set, each tenant Deployment the controller **creates** gets, on the
+`nightscout` container:
+
+```yaml
+metadata:
+  annotations:
+    ns.mdn.io/tenant-defaults: <name>     # on the pod template
+...
+envFrom:
+- configMapRef: { name: <name>, optional: true }   # site defaults, first
+- secretRef:    { name: <tenant>-secrets, optional: true }
+- configMapRef: { name: <tenant>, optional: true }
+```
+
+Precedence: tenant settings arrive through `envFrom`, and for a key present in
+several `envFrom` sources Kubernetes uses the last one. The defaults come
+first, so the tenant's Secret and ConfigMap override them. `optional: true`
+means a missing defaults ConfigMap never stops a pod.
+
+Notes:
+
+* Turning the flag on changes no existing Deployment and restarts nothing.
+  Re-additions, `/sync/updates` restarts and the `MULTIENV_SYNC_UNSTAMPED`
+  path patch exactly what they patch with the flag off; the defaults source
+  is not part of any comparison with the live Deployment.
+* Existing tenants get the source only through the adopt route below (one
+  rolling restart each), or by being recreated.
+* Pods read `envFrom` at start: an edit to the defaults ConfigMap reaches
+  each tenant at its next restart, not immediately, and restarts nobody.
+* The defaults ConfigMap must not carry the labels the dispatcher watches for
+  tenants (`app=tenant,managed=multienv` by default), or it would get a
+  Deployment of its own. A tenant with the same name as it never gets it as
+  defaults.
+
+```
+POST   /tenant-defaults/<tenant>/adopt   # add the defaults source to an existing tenant
+DELETE /tenant-defaults/<tenant>/adopt   # remove it
+```
+
+Like `/healthchecks/pod/<tenant>/adopt`: one guarded patch with a rolling
+restart, no change to the tenant's settings, only for Deployments whose pod
+template is labelled `tenant=<tenant>` (else 422), `404` for a missing one.
+The response is `{ok, name, changed, ops}`, `changed: false` when already in
+that state. `POST` uses only the configured name, never one from the request,
+and answers `409` when `MULTIENV_TENANT_DEFAULTS_CONFIGMAP` is unset. `DELETE`
+removes the configured name and the one recorded in the pod-template
+annotation, so it also works after the flag is turned off. To rename the
+ConfigMap, `DELETE` with the old name configured before changing it. Both
+adopt routes may be used on the same tenant, with or without
+`MULTIENV_TENANT_HEALTHCHECK=pod`.

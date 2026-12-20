@@ -11,6 +11,7 @@ var url = require('url');
 var dns = require('dns');
 var tenant_healthcheck = require('./lib/tenant-healthcheck');
 var nightscout_image = require('./lib/nightscout-image');
+var tenant_defaults = require('./lib/tenant-defaults');
 
 function configure (opts) {
 
@@ -19,6 +20,8 @@ function configure (opts) {
   var consul = opts.consul;
   var selected_namespace = opts.MULTIENV_K8S_NAMESPACE;
   var healthcheck = opts.healthcheck || tenant_healthcheck.config({ });
+  // '' (off) unless MULTIENV_TENANT_DEFAULTS_CONFIGMAP is set
+  var defaults_configmap = opts.tenant_defaults || '';
 
   var server = restify.createServer(opts);
 
@@ -94,6 +97,10 @@ function configure (opts) {
             ...(ns_image.imagePullPolicy ? {
               imagePullPolicy: ns_image.imagePullPolicy
             } : { }),
+            // Tenant settings arrive by envFrom; for a key in several
+            // sources the last one wins.  With MULTIENV_TENANT_DEFAULTS_CONFIGMAP
+            // the site defaults are put first (tenant_defaults.inject), so the
+            // tenant's Secret and ConfigMap below override them.
             envFrom: [
               {
                 secretRef: {
@@ -137,6 +144,10 @@ function configure (opts) {
 
     if (healthcheck.style == 'pod') {
       tenant_healthcheck.inject(template.spec.template.spec, healthcheck);
+    }
+
+    if (defaults_configmap) {
+      tenant_defaults.inject(template, defaults_configmap);
     }
 
     return template;
@@ -762,11 +773,36 @@ function configure (opts) {
     });
   });
 
+  // Add or remove the site defaults source on one existing tenant Deployment:
+  // one guarded patch with a restart, nothing else changes.  POST uses only
+  // MULTIENV_TENANT_DEFAULTS_CONFIGMAP, never a name from the request (that
+  // would let a caller point a tenant at any ConfigMap in the namespace), and
+  // refuses with 409 when it is unset.  DELETE works with the flag off too: it
+  // removes the source recorded in the pod-template annotation.
+  server.post('/tenant-defaults/:name/adopt', function (req, res, next) {
+    if (!defaults_configmap) {
+      res.json(409, { ok: false, name: req.params.name, reason: 'MULTIENV_TENANT_DEFAULTS_CONFIGMAP is not set' });
+      return next(false);
+    }
+    patch_sidecar(req, res, next, function (body) {
+      var ops = tenant_defaults.adopt_ops(body, defaults_configmap);
+      return ops.length ? tenant_healthcheck.guard(body, tenant_defaults.with_restart(body, tenant_healthcheck.restart_ops(body), ops, defaults_configmap)) : ops;
+    }, 'tenant defaults');
+  });
+  server.del('/tenant-defaults/:name/adopt', function (req, res, next) {
+    patch_sidecar(req, res, next, function (body) {
+      var ops = tenant_defaults.unadopt_ops(body, defaults_configmap);
+      return ops.length ? tenant_healthcheck.guard(body, tenant_healthcheck.restart_ops(body).concat(ops)) : ops;
+    }, 'tenant defaults');
+  });
+
   // Add or remove one tenant's pod-healthcheck sidecar (canary and rollback,
   // independent of MULTIENV_TENANT_HEALTHCHECK).  Only for deployments whose
   // pod template carries tenant=<name>.  Responds with a summary only, never
-  // the raw k8s result or error (OPS-039).
-  function patch_sidecar (req, res, next, ops_for) {
+  // the raw k8s result or error (OPS-039).  Also used by the tenant-defaults
+  // adopt routes (`what` names the feature in the logs).
+  function patch_sidecar (req, res, next, ops_for, what) {
+    what = what || 'pod-healthcheck sidecar';
     var name = req.params.name;
     read_deployment_body(name).then((body) => {
       if (!tenant_healthcheck.is_tenant_deployment(body, name)) {
@@ -777,13 +813,13 @@ function configure (opts) {
       return patch_deployment(name, patch)
         .then(( ) => ({ ok: true, name: name, changed: true, ops: patch.length }));
     }).then((summary) => {
-      console.log('pod-healthcheck sidecar', req.method, summary);
+      console.log(what, req.method, summary);
       var status = summary.status || 200;
       delete summary.status;
       res.json(status, summary);
       next( );
     }).catch((err) => {
-      console.log('pod-healthcheck sidecar', req.method, name, 'failed', k8s_status(err));
+      console.log(what, req.method, name, 'failed', k8s_status(err));
       send_k8s_error(res, next, name, err);
     });
   }
@@ -823,6 +859,8 @@ if (!module.parent) {
     MULTIENV_NIGHTSCOUT_IMAGE_REPOS: process.env.MULTIENV_NIGHTSCOUT_IMAGE_REPOS,
     MULTIENV_HEALTH_CHECK_SERVICE: (process.env.MULTIENV_HEALTH_CHECK_SERVICE || 'http://multienv-deployment-controller.service.consul:3000'),
     healthcheck: tenant_healthcheck.config(process.env),
+    // site defaults ConfigMap under every new tenant's own settings ('' = off)
+    tenant_defaults: tenant_defaults.config(process.env),
     // F3 off: every repeated addition restarts the tenant, as before
     MULTIENV_SYNC_ADD_ALWAYS_RESTART: process.env.MULTIENV_SYNC_ADD_ALWAYS_RESTART == '1',
     // F3: what a repeated addition does to a Deployment with no stamp yet:
@@ -859,6 +897,7 @@ if (!module.parent) {
   }
   };
   console.log('tenant healthcheck', JSON.stringify(tenant_healthcheck.describe(config.healthcheck)));
+  console.log('tenant defaults', JSON.stringify(tenant_defaults.describe(config.tenant_defaults)));
   var boot = require('bootevent')( );
   boot.acquire(function k8s (ctx, next) {
     var my = this;
