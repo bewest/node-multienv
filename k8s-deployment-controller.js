@@ -12,6 +12,7 @@ var dns = require('dns');
 var tenant_healthcheck = require('./lib/tenant-healthcheck');
 var nightscout_image = require('./lib/nightscout-image');
 var tenant_defaults = require('./lib/tenant-defaults');
+var configmap_guard = require('./lib/configmap-guard');
 
 function configure (opts) {
 
@@ -555,6 +556,51 @@ function configure (opts) {
     next( );
   }
 
+  var PROTECTED_KEYS = configmap_guard.protected_keys( );
+  var refuse = configmap_guard.refuse;
+
+  // POST /environs/:name/env/:field and /configmaps/:name/env/:field:
+  // change that one key of an existing site.  Never replaces the rest,
+  // never creates a site.  A missing or empty value is refused (400): it
+  // used to fall through to a full replace that wiped the site.
+  // Runs after configmap_guard.require_field_value.
+  function update_configmap_field (req, res, next) {
+    var field = req.params.field;
+    var value = req.field_value;
+    k8s.readNamespacedConfigMap(req.params.name, selected_namespace).then(function (result) {
+      var body = result.body;
+      body.data = body.data || { };
+      body.data[field] = value;
+      body.metadata.annotations = _.extend(body.metadata.annotations, opts.default.configmap.annotations);
+      body.metadata.labels = _.extend(body.metadata.labels, opts.default.configmap.labels);
+      console.log('field update', { name: req.params.name, field: field });
+      // body carries the resourceVersion just read: a concurrent write gets 409
+      return k8s.replaceNamespacedConfigMap(body.metadata.name, selected_namespace, body).then(function (result) {
+        res.header('Location', '/environs/' + body.metadata.name);
+        res.result = result.body.data;
+        next( );
+      });
+    }).catch(k8s_safe.fail(next));
+  }
+
+  // DELETE /environs/:name/env/:field and /configmaps/:name/env/:field:
+  // remove one key.  Protected keys and WEB_NAME can't be removed this way.
+  function delete_configmap_field (req, res, next) {
+    var field = req.params.field;
+    if (field == 'WEB_NAME' || PROTECTED_KEYS.indexOf(field) > -1) {
+      return refuse(res, next, 400, field + ' cannot be removed');
+    }
+    var patch = { data: { [field]: null } };
+    var options = { headers: { "Content-Type": "application/merge-patch+json" } };
+    k8s.patchNamespacedConfigMap(req.params.name, selected_namespace, patch, undefined, undefined, undefined, undefined, undefined, options)
+    .then(function (result) {
+      console.log('field removed', { name: req.params.name, field: field });
+      res.status(204);
+      res.end( );
+      next( );
+    }).catch(k8s_safe.fail(next));
+  }
+
   function create_or_update_configmap (req, res, next) {
     var msg = {status: 'create or update starting' };
     k8s.readNamespacedConfigMap(req.params.name, selected_namespace).then(function (result) {
@@ -562,15 +608,16 @@ function configure (opts) {
       msg.result = k8s_safe.summary_result(result);
       console.log("replace or create", msg);
       var body = result.body;
-      if (req.params.field && req.configmap.data[req.params.field]) {
-        body.data[req.params.field] = req.configmap.data[req.params.field];
-      } else {
-        body.data = req.configmap.data;
+      var dropped = configmap_guard.dropped(body.data, req.configmap.data, PROTECTED_KEYS);
+      if (dropped.length) {
+        console.log('refused full replace', { name: req.params.name, drops: dropped, keys: Object.keys(req.configmap.data).length });
+        return refuse(res, next, 400, 'this would remove ' + dropped.join(', ') + ' from the site; nothing was changed');
       }
+      body.data = req.configmap.data;
       body.metadata.annotations = _.extend(body.metadata.annotations, opts.default.configmap.annotations);
       body.metadata.labels = _.extend(body.metadata.labels, opts.default.configmap.labels);
-      console.log("READ before update", req.configmap.data, body);
-      console.log("before update", req.suggestion);
+      // key names only: the values hold database credentials and API_SECRET
+      console.log("before update", { name: req.params.name, keys: Object.keys(req.configmap.data) });
       k8s.replaceNamespacedConfigMap(body.metadata.name, selected_namespace, body).then(function (result) {
         msg.status = "replaceNamespacedConfigMap result"
         msg.result = k8s_safe.summary_result(result);
@@ -775,7 +822,8 @@ function configure (opts) {
 
   server.get('/configmaps/:name/env/:field', fetch_config_map, select_field, format_result );
   server.get('/configmaps/:name/env', fetch_config_map, select_env, format_result );
-  server.post('/configmaps/:name/env/:field', suggest, suggest_config_map, create_or_update_configmap, select_data_field, format_result );
+  server.post('/configmaps/:name/env/:field', suggest, configmap_guard.require_field_value, update_configmap_field, select_data_field, format_result );
+  server.del('/configmaps/:name/env/:field', delete_configmap_field);
   server.del('/configmaps/:name', delete_configmap);
   server.get('/configmaps', list_configmaps, format_result);
 
@@ -783,7 +831,8 @@ function configure (opts) {
   server.post('/environs/:name', suggest, suggest_config_map, create_or_update_configmap, format_multienv_compatible_result, format_result);
   server.get('/environs/:name/env/:field', fetch_config_map, select_field, format_result );
   server.get('/environs/:name/env', fetch_config_map, select_env, format_result );
-  server.post('/environs/:name/env/:field', suggest, suggest_config_map, create_or_update_configmap, select_data_field, format_result );
+  server.post('/environs/:name/env/:field', suggest, configmap_guard.require_field_value, update_configmap_field, select_data_field, format_result );
+  server.del('/environs/:name/env/:field', delete_configmap_field);
   server.del('/environs/:name', delete_configmap);
 
   server.get('/healthchecks/pod/:name/assigned/podIP/:ip', assigned_ip_name_health_check);

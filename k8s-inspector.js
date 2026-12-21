@@ -5,6 +5,7 @@ var _ = require('lodash');
 // never send or log raw k8s client results/errors: they carry the
 // service-account token (OPS-039, D-009)
 var k8s_safe = require('./lib/k8s-safe');
+var configmap_guard = require('./lib/configmap-guard');
 
 function configure (opts) {
 
@@ -81,13 +82,20 @@ function configure (opts) {
       msg.result = k8s_safe.summary_result(result);
       console.log("replace or create", msg);
       var body = result.body;
-      if (req.params.field && req.configmap.data[req.params.field]) {
-        body.data[req.params.field] = req.configmap.data[req.params.field];
+      if (req.params.field) {
+        // one setting only (configmap_guard.require_field_value ran first)
+        body.data = body.data || { };
+        body.data[req.params.field] = req.field_value;
       } else {
+        var dropped = configmap_guard.dropped(body.data, req.configmap.data, configmap_guard.protected_keys( ));
+        if (dropped.length) {
+          console.log('refused full replace', { name: req.params.name, drops: dropped, keys: Object.keys(req.configmap.data).length });
+          return configmap_guard.refuse(res, next, 400, 'this would remove ' + dropped.join(', ') + ' from the site; nothing was changed');
+        }
         body.data = req.configmap.data;
       }
-      console.log("READ before update", req.configmap.data, body);
-      console.log("before update", req.suggestion);
+      // key names only: the values hold database credentials and API_SECRET
+      console.log("before update", { name: req.params.name, field: req.params.field, keys: Object.keys(body.data) });
       k8s.replaceNamespacedConfigMap(body.metadata.name, selected_namespace, body).then(function (result) {
         msg.status = "replaceNamespacedConfigMap result"
         msg.result = k8s_safe.summary_result(result);
@@ -146,7 +154,7 @@ function configure (opts) {
 
   server.get('/inspect/:name/env/:field', fetch_config_map, select_field, format_result );
   server.get('/inspect/:name/env', fetch_config_map, select_env, format_result );
-  server.post('/inspect/:name/env/:field', suggest, suggest_config_map, create_config_map, select_field, format_result );
+  server.post('/inspect/:name/env/:field', suggest, configmap_guard.require_field_value, suggest_config_map, create_config_map, select_data_field, format_result );
 
   server.del('/inspect/:name', delete_configmap);
 
@@ -154,11 +162,13 @@ function configure (opts) {
   server.post('/environs/:name', suggest, suggest_config_map, create_config_map, format_multienv_compatible_result, format_result);
   server.get('/environs/:name/env/:field', fetch_config_map, select_field, format_result );
   server.get('/environs/:name/env', fetch_config_map, select_env, format_result );
-  server.post('/environs/:name/env/:field', suggest, suggest_config_map, create_config_map, select_data_field, format_result );
+  server.post('/environs/:name/env/:field', suggest, configmap_guard.require_field_value, suggest_config_map, create_config_map, select_data_field, format_result );
   server.del('/environs/:name', delete_configmap);
 
   return server;
 }
+
+module.exports = configure;
 
 if (!module.parent) {
   var port = parseInt(process.env.PORT || '2828')
