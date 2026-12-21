@@ -224,7 +224,7 @@ function call (state, env, defaults, method, path, body) {
     name: 'test', appsApi: state.appsApi, k8s: { }, consul: { },
     MULTIENV_K8S_NAMESPACE: 'default', MULTIENV_HEALTH_CHECK_SERVICE: 'http://c:3000/',
     default: { deployment: { annotations: { }, labels: { } }, configmap: { annotations: { }, labels: { } } },
-    healthcheck: hc.config(env), tenant_defaults: defaults
+    healthcheck: hc.config(env), tenant_defaults: defaults, adopt_retry_ms: 0
   });
   return new Promise(function (resolve) { server.listen(0, '127.0.0.1', resolve); }).then(function ( ) {
     return new Promise(function (resolve, reject) {
@@ -351,6 +351,37 @@ test('with defaults: fallback after the guarded patch keeps failing still restar
     assert.strictEqual(r.status, 200);
     assert.strictEqual(state.patches.length, 3);
     assert.deepStrictEqual(containers(state), [ 'nightscout=' + IMAGE ]);
+  });
+});
+
+test('adopt retries a stale guard (a status update between read and patch) and still adopts both in one restart', function ( ) {
+  var state = with_envfrom(cluster(0));
+  var patch = state.appsApi.patchNamespacedDeployment, stale = 2;
+  state.appsApi.patchNamespacedDeployment = function (name, ns, ops) {
+    if (stale && ops[0].op == 'test') {
+      stale--; state.d.metadata.resourceVersion = String(+state.d.metadata.resourceVersion + 1);   // the status moved
+      state.patches.push(ops);
+      var e = new Error('test failed'); e.statusCode = 422; return Promise.reject(e);
+    }
+    return patch.apply(null, arguments);
+  };
+  return call(state, POD, DEFAULTS, 'POST', '/healthchecks/pod/tenant-a/adopt').then(function (r) {
+    assert.deepStrictEqual([ r.status, r.json.ok, r.json.changed ], [ 200, true, true ]);
+    assert.strictEqual(state.patches.length, 3);
+    assert.deepStrictEqual(names(state), [ 'nightscout', 'pod-healthcheck' ]);
+    assert.deepStrictEqual(sources(state), [ DEFAULTS + '?', 'tenant-a-secrets', 'tenant-a' ]);
+  });
+});
+
+test('adopt gives up after 3 stale guards with an error and no change', function ( ) {
+  var state = with_envfrom(cluster(0));
+  state.appsApi.patchNamespacedDeployment = function (name, ns, ops) {
+    state.patches.push(ops); var e = new Error('test failed'); e.statusCode = 422; return Promise.reject(e);
+  };
+  return call(state, POD, DEFAULTS, 'POST', '/tenant-defaults/tenant-a/adopt').then(function (r) {
+    assert.notStrictEqual(r.status, 200);
+    assert.strictEqual(state.patches.length, 3);
+    assert.deepStrictEqual(names(state), [ 'nightscout' ]);
   });
 });
 

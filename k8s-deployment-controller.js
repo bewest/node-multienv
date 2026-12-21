@@ -830,18 +830,32 @@ function configure (opts) {
   // pod template carries tenant=<name>.  Responds with a summary only, never
   // the raw k8s result or error (OPS-039).  Also used by the tenant-defaults
   // adopt routes (`what` names the feature in the logs).
+  var ADOPT_RETRY_MS = +(opts.adopt_retry_ms === undefined ? 200 : opts.adopt_retry_ms);
   function patch_sidecar (req, res, next, ops_for, what) {
     what = what || 'pod-healthcheck sidecar';
     var name = req.params.name;
-    read_deployment_body(name).then((body) => {
+    // The patch is guarded by the resourceVersion read, and Kubernetes moves
+    // it on every status update (as a rollout from an earlier restart
+    // progresses), so a stale guard is expected: read again and recompute,
+    // up to 3 tries.  A recompute that finds nothing missing answers
+    // changed: false, so a retry never restarts twice.
+    var attempt = (tries) => read_deployment_body(name).then((body) => {
       if (!tenant_healthcheck.is_tenant_deployment(body, name)) {
         return { status: 422, ok: false, name: name, reason: 'not a tenant deployment' };
       }
       var patch = ops_for(body, name);
       if (!patch.length) return { ok: true, name: name, changed: false };
       return patch_deployment(name, patch)
-        .then(( ) => ({ ok: true, name: name, changed: true, ops: patch.length }));
-    }).then((summary) => {
+        .then(( ) => ({ ok: true, name: name, changed: true, ops: patch.length }), (err) => {
+          var code = k8s_status(err);
+          if (tries > 1 && (code == 409 || code == 422)) {
+            console.log(what, req.method, name, 'guard stale, retrying', code);
+            return new Promise((resolve) => setTimeout(resolve, ADOPT_RETRY_MS)).then(( ) => attempt(tries - 1));
+          }
+          throw err;
+        });
+    });
+    attempt(3).then((summary) => {
       console.log(what, req.method, summary);
       var status = summary.status || 200;
       delete summary.status;
