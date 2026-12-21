@@ -7,8 +7,9 @@
 // - append the defaults after the tenant sources instead of first: "flag on
 //   renders ..." and "tenant settings win" fail;
 // - inject even when the name is '': "flag off renders 7deafde" fails;
-// - add the defaults inside restart_deployment: the "no drift restart" cases
-//   fail (the patches differ from flag off).
+// - drop the defaults from restart_deployment: the "restart brings it up to
+//   date" cases fail; restart when nothing else would: the "no restart of its
+//   own" cases fail.
 
 var assert = require('assert');
 var http = require('http');
@@ -292,14 +293,16 @@ test('adopt: POST with the flag unset is a 409 and patches nothing; DELETE still
   });
 });
 
-test('adopt: composes with the sidecar adopt routes in either order', function ( ) {
+test('adopt: either POST adopts both in one patch; each DELETE removes only its own', function ( ) {
   var cluster = fake_cluster([ deployment( ) ]);
   return with_server(cluster, ON({ MULTIENV_TENANT_HEALTHCHECK: 'pod' }), function (server) {
     return request(server, 'POST', '/healthchecks/pod/tenant-a/adopt').then(function (res) {
       assert.strictEqual(JSON.parse(res.body).changed, true);
+      assert.strictEqual(cluster.calls.patches.length, 1);
       return request(server, 'POST', '/tenant-defaults/tenant-a/adopt');
     }).then(function (res) {
-      assert.strictEqual(JSON.parse(res.body).changed, true);
+      assert.strictEqual(JSON.parse(res.body).changed, false);
+      assert.strictEqual(cluster.calls.patches.length, 1);
       var cs = cluster.deployments['tenant-a'].spec.template.spec.containers;
       assert.deepStrictEqual(cs.map(function (c) { return c.name; }), [ 'nightscout', 'pod-healthcheck' ]);
       assert.strictEqual(cs[0].envFrom[0].configMapRef.name, DEFAULTS);
@@ -316,26 +319,29 @@ test('adopt: composes with the sidecar adopt routes in either order', function (
     }).then(function (res) {
       assert.strictEqual(JSON.parse(res.body).changed, true);
       var cs = cluster.deployments['tenant-a'].spec.template.spec.containers;
-      assert.deepStrictEqual(cs[0].envFrom, deployment( ).spec.template.spec.containers[0].envFrom);
+      assert.deepStrictEqual(cs.map(function (c) { return c.name; }), [ 'nightscout', 'pod-healthcheck' ]);
+      assert.strictEqual(cs[0].envFrom[0].configMapRef.name, DEFAULTS);
     });
   });
 });
 
-// ---------------------------------------------------------------- no drift restart
+// ---------------------------------------------------------------- one way up to date
 
-// Every path that touches an existing Deployment patches exactly what it
-// patches with the flag off: the flag alone never restarts or changes one.
+// Turning the flag on never restarts a site by itself: a path that doesn't
+// restart patches exactly what it patches with the flag off.  A restart the
+// controller makes anyway brings the site up to date with the defaults, in
+// the same single patch (as it brings the sidecar in pod mode).
 var SCENARIOS = [
-  { name: 're-addition, same stamp (no patch)', env: { }, stamp: '42', path: '/sync/additions', type: 'ADDED' },
-  { name: 're-addition, unstamped, MULTIENV_SYNC_UNSTAMPED=stamp (stamp only)', env: { MULTIENV_SYNC_UNSTAMPED: 'stamp' }, path: '/sync/additions', type: 'ADDED' },
-  { name: 're-addition, unstamped (the existing one-time restart)', env: { }, path: '/sync/additions', type: 'ADDED' },
-  { name: 're-addition, changed stamp', env: { }, stamp: '41', path: '/sync/additions', type: 'ADDED' },
-  { name: '/sync/updates restart', env: { }, stamp: '41', path: '/sync/updates', type: 'MODIFIED' },
-  { name: '/sync/updates restart, pod mode', env: { MULTIENV_TENANT_HEALTHCHECK: 'pod' }, stamp: '41', path: '/sync/updates', type: 'MODIFIED' }
+  { name: 're-addition, same stamp (no patch)', env: { }, stamp: '42', path: '/sync/additions', type: 'ADDED', restarts: false },
+  { name: 're-addition, unstamped, MULTIENV_SYNC_UNSTAMPED=stamp (stamp only)', env: { MULTIENV_SYNC_UNSTAMPED: 'stamp' }, path: '/sync/additions', type: 'ADDED', restarts: false },
+  { name: 're-addition, unstamped (the existing one-time restart)', env: { }, path: '/sync/additions', type: 'ADDED', restarts: true },
+  { name: 're-addition, changed stamp', env: { }, stamp: '41', path: '/sync/additions', type: 'ADDED', restarts: true },
+  { name: '/sync/updates restart', env: { }, stamp: '41', path: '/sync/updates', type: 'MODIFIED', restarts: true },
+  { name: '/sync/updates restart, pod mode', env: { MULTIENV_TENANT_HEALTHCHECK: 'pod' }, stamp: '41', path: '/sync/updates', type: 'MODIFIED', restarts: true }
 ];
 
 SCENARIOS.forEach(function (sc) {
-  test('no drift restart: ' + sc.name + ' patches the same with the flag on as off', function ( ) {
+  test((sc.restarts ? 'restart brings it up to date: ' : 'no restart of its own: ') + sc.name, function ( ) {
     function run (env) {
       var cluster = fake_cluster([ deployment({ stamp: sc.stamp }) ]);
       return with_server(cluster, env, function (server) {
@@ -344,13 +350,19 @@ SCENARIOS.forEach(function (sc) {
       }).then(function (res) {
         assert.strictEqual(res.status, 200);
         var envFrom = cluster.deployments['tenant-a'].spec.template.spec.containers[0].envFrom;
-        assert.ok(!envFrom.some(function (s) { return s.configMapRef && s.configMapRef.name == DEFAULTS; }), 'defaults added to an existing Deployment');
-        return strip_updated_at(cluster.calls.patches);
+        return { patches: strip_updated_at(cluster.calls.patches), defaults: envFrom.some(function (s) { return s.configMapRef && s.configMapRef.name == DEFAULTS; }) };
       });
     }
     return Promise.all([ run(sc.env), run(ON(sc.env)) ]).then(function (both) {
-      assert.deepStrictEqual(both[1], both[0]);
-      if (sc.stamp == '42') assert.strictEqual(both[1].length, 0);
+      assert.strictEqual(both[0].defaults, false);
+      if (sc.restarts) {
+        assert.strictEqual(both[1].defaults, true, 'defaults added on the restart');
+        assert.strictEqual(both[1].patches.length, both[0].patches.length, 'in the same patch, not an extra one');
+      } else {
+        assert.deepStrictEqual(both[1].patches, both[0].patches);
+        assert.strictEqual(both[1].defaults, false);
+        if (sc.stamp == '42') assert.strictEqual(both[1].patches.length, 0);
+      }
     });
   });
 });

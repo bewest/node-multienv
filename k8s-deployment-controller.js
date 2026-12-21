@@ -399,14 +399,14 @@ function configure (opts) {
   // including the fallback, so an image change is never dropped.
   function restart_deployment (name, deployment, extra_ops) {
     var extra = (body) => (extra_ops && body) ? extra_ops(body) : [ ];
-    if (healthcheck.style != 'pod') {
+    if (healthcheck.style != 'pod' && !defaults_configmap) {
       return patch_deployment(name, [ tenant_healthcheck.restart_op( ) ].concat(extra(deployment)));
     }
     var last;
     var read = deployment ? Promise.resolve(deployment) : read_deployment_body(name);
     var attempt = (body) => {
       last = body;
-      return patch_deployment(name, tenant_healthcheck.restart_and_adopt_ops(body, name, healthcheck).concat(extra(body)));
+      return patch_deployment(name, restart_with_pending(body, name, healthcheck.style == 'pod').concat(extra(body)));
     };
     return read.then(attempt)
       .catch((err) => {
@@ -416,6 +416,32 @@ function configure (opts) {
         console.log('adoption failed twice, restarting without it', name, k8s_status(err));
         return patch_deployment(name, [ tenant_healthcheck.restart_op( ) ].concat(extra(last)));
       });
+  }
+
+  // One restart that also brings this tenant Deployment everything switched
+  // on that it lacks: the pod-healthcheck sidecar (when `sidecar`) and the
+  // site defaults source (when MULTIENV_TENANT_DEFAULTS_CONFIGMAP is set).
+  // Guarded by the resourceVersion when it changes more than the restart
+  // stamp.  With the defaults unset and no sidecar wanted this is the plain
+  // restart, as before.
+  function restart_with_pending (body, name, sidecar) {
+    var m = missing_ops(body, name, sidecar);
+    var ops = tenant_defaults.with_restart(body, tenant_healthcheck.restart_ops(body), m.defaults, m.defaults.length ? defaults_configmap : '').concat(m.sidecar);
+    return (m.sidecar.length || m.defaults.length) ? tenant_healthcheck.guard(body, ops) : ops;
+  }
+
+  function missing_ops (body, name, sidecar) {
+    return {
+      sidecar: (sidecar && tenant_healthcheck.is_tenant_deployment(body, name)) ? tenant_healthcheck.adopt_ops(body, healthcheck) : [ ],
+      defaults: defaults_configmap ? tenant_defaults.adopt_ops(body, defaults_configmap) : [ ]
+    };
+  }
+
+  // The same, but [ ] (no patch, no restart) when nothing is missing: the
+  // adopt routes, so that either one adopts both in a single restart.
+  function pending_ops (body, name, sidecar) {
+    var m = missing_ops(body, name, sidecar);
+    return (m.sidecar.length || m.defaults.length) ? restart_with_pending(body, name, sidecar) : [ ];
   }
 
   function k8s_status (err) {
@@ -762,8 +788,10 @@ function configure (opts) {
 
   server.get('/healthchecks/pod/:name/assigned/podIP/:ip', assigned_ip_name_health_check);
   server.post('/healthchecks/pod/:name/adopt', function (req, res, next) {
+    // Also adds the site defaults when MULTIENV_TENANT_DEFAULTS_CONFIGMAP is
+    // set and the site lacks them: one patch, one restart.
     patch_sidecar(req, res, next, function (body, name) {
-      return tenant_healthcheck.adopt_ops(body, healthcheck).length ? tenant_healthcheck.restart_and_adopt_ops(body, name, healthcheck) : [ ];
+      return pending_ops(body, name, true);
     });
   });
   server.del('/healthchecks/pod/:name/adopt', function (req, res, next) {
@@ -784,9 +812,10 @@ function configure (opts) {
       res.json(409, { ok: false, name: req.params.name, reason: 'MULTIENV_TENANT_DEFAULTS_CONFIGMAP is not set' });
       return next(false);
     }
-    patch_sidecar(req, res, next, function (body) {
-      var ops = tenant_defaults.adopt_ops(body, defaults_configmap);
-      return ops.length ? tenant_healthcheck.guard(body, tenant_defaults.with_restart(body, tenant_healthcheck.restart_ops(body), ops, defaults_configmap)) : ops;
+    // Also adds the sidecar in pod mode when the site lacks it: one patch,
+    // one restart.
+    patch_sidecar(req, res, next, function (body, name) {
+      return pending_ops(body, name, healthcheck.style == 'pod');
     }, 'tenant defaults');
   });
   server.del('/tenant-defaults/:name/adopt', function (req, res, next) {

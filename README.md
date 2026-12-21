@@ -176,12 +176,14 @@ means a missing defaults ConfigMap never stops a pod.
 
 Notes:
 
-* Turning the flag on changes no existing Deployment and restarts nothing.
-  Re-additions, `/sync/updates` restarts and the `MULTIENV_SYNC_UNSTAMPED`
-  path patch exactly what they patch with the flag off; the defaults source
-  is not part of any comparison with the live Deployment.
-* Existing tenants get the source only through the adopt route below (one
-  rolling restart each), or by being recreated.
+* Turning the flag on restarts nothing by itself. Paths that don't restart
+  (a re-addition with the same stamp, the `MULTIENV_SYNC_UNSTAMPED` stamp)
+  patch exactly what they patch with the flag off.
+* One way up to date: every restart the controller makes (a settings change
+  through `/sync/updates`, a re-addition that restarts) and either adopt route
+  bring an existing tenant everything switched on that it lacks: the defaults
+  source, and in pod mode the sidecar, in the same single patch as the
+  restart.
 * Pods read `envFrom` at start: an edit to the defaults ConfigMap reaches
   each tenant at its next restart, not immediately, and restarts nobody.
 * The defaults ConfigMap must not carry the labels the dispatcher watches for
@@ -202,6 +204,10 @@ that state. `POST` uses only the configured name, never one from the request,
 and answers `409` when `MULTIENV_TENANT_DEFAULTS_CONFIGMAP` is unset. `DELETE`
 removes the configured name and the one recorded in the pod-template
 annotation, so it also works after the flag is turned off. To rename the
-ConfigMap, `DELETE` with the old name configured before changing it. Both
-adopt routes may be used on the same tenant, with or without
-`MULTIENV_TENANT_HEALTHCHECK=pod`.
+ConfigMap, `DELETE` with the old name configured before changing it.
+
+Either `POST` adopts both in one restart: `/healthchecks/pod/<tenant>/adopt`
+also adds the defaults source when the flag is set, and
+`/tenant-defaults/<tenant>/adopt` also adds the sidecar when
+`MULTIENV_TENANT_HEALTHCHECK=pod`. The other route then answers
+`changed: false`. Each `DELETE` removes only its own part.

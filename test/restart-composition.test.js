@@ -214,6 +214,146 @@ test('RC1 pod mode, MULTIENV_SYNC_UNSTAMPED=stamp: an unstamped Deployment is st
   });
 });
 
+// One restart per adoption: with MULTIENV_TENANT_DEFAULTS_CONFIGMAP set, each
+// adopt route and every controller restart bring both the sidecar (pod mode,
+// or the sidecar route) and the defaults source in a single patch.
+var DEFAULTS = 't1pal-site-defaults';
+
+function call (state, env, defaults, method, path, body) {
+  var server = configure({
+    name: 'test', appsApi: state.appsApi, k8s: { }, consul: { },
+    MULTIENV_K8S_NAMESPACE: 'default', MULTIENV_HEALTH_CHECK_SERVICE: 'http://c:3000/',
+    default: { deployment: { annotations: { }, labels: { } }, configmap: { annotations: { }, labels: { } } },
+    healthcheck: hc.config(env), tenant_defaults: defaults
+  });
+  return new Promise(function (resolve) { server.listen(0, '127.0.0.1', resolve); }).then(function ( ) {
+    return new Promise(function (resolve, reject) {
+      var payload = body ? JSON.stringify(body) : '';
+      var req = http.request({ host: '127.0.0.1', port: server.address( ).port, method: method, path: path,
+        headers: { 'content-type': 'application/json', 'content-length': Buffer.byteLength(payload) } }, function (res) {
+        var chunks = [ ];
+        res.on('data', function (c) { chunks.push(c); });
+        res.on('end', function ( ) {
+          server.close( );
+          var text = Buffer.concat(chunks).toString( );
+          var json = null; try { json = JSON.parse(text); } catch (e) { }
+          resolve({ status: res.statusCode, json: json });
+        });
+      });
+      req.on('error', reject);
+      req.end(payload);
+    });
+  });
+}
+
+function sources (state) {
+  var c = state.d.spec.template.spec.containers[0];
+  return (c.envFrom || [ ]).map(function (e) { return (e.configMapRef || e.secretRef).name + (e.configMapRef && e.configMapRef.optional ? '?' : ''); });
+}
+function names (state) { return state.d.spec.template.spec.containers.map(function (c) { return c.name; }); }
+function with_envfrom (state) {
+  state.d.spec.template.spec.containers[0].envFrom = [ { secretRef: { name: 'tenant-a-secrets' } }, { configMapRef: { name: 'tenant-a' } } ];
+  return state;
+}
+var POD = { MULTIENV_TENANT_HEALTHCHECK: 'pod' };
+
+test('one restart: pod mode, sidecar route adopts both in one guarded patch; the defaults route then changes nothing', function ( ) {
+  var state = with_envfrom(cluster(0));
+  return call(state, POD, DEFAULTS, 'POST', '/healthchecks/pod/tenant-a/adopt').then(function (r) {
+    assert.deepStrictEqual([ r.status, r.json.ok, r.json.changed ], [ 200, true, true ]);
+    assert.strictEqual(state.patches.length, 1);
+    assert.strictEqual(state.patches[0][0].op, 'test');
+    assert.deepStrictEqual(names(state), [ 'nightscout', 'pod-healthcheck' ]);
+    assert.deepStrictEqual(sources(state), [ DEFAULTS + '?', 'tenant-a-secrets', 'tenant-a' ]);
+    assert.strictEqual(state.d.spec.template.metadata.annotations['ns.mdn.io/tenant-defaults'], DEFAULTS);
+    return call(state, POD, DEFAULTS, 'POST', '/tenant-defaults/tenant-a/adopt');
+  }).then(function (r) {
+    assert.deepStrictEqual([ r.status, r.json.ok, r.json.changed ], [ 200, true, false ]);
+    assert.strictEqual(state.patches.length, 1);
+  });
+});
+
+test('one restart: pod mode, defaults route adopts both; the sidecar route then changes nothing', function ( ) {
+  var state = with_envfrom(cluster(0));
+  return call(state, POD, DEFAULTS, 'POST', '/tenant-defaults/tenant-a/adopt').then(function (r) {
+    assert.deepStrictEqual([ r.status, r.json.changed ], [ 200, true ]);
+    assert.strictEqual(state.patches.length, 1);
+    assert.deepStrictEqual(names(state), [ 'nightscout', 'pod-healthcheck' ]);
+    assert.deepStrictEqual(sources(state), [ DEFAULTS + '?', 'tenant-a-secrets', 'tenant-a' ]);
+    return call(state, POD, DEFAULTS, 'POST', '/healthchecks/pod/tenant-a/adopt');
+  }).then(function (r) {
+    assert.deepStrictEqual([ r.status, r.json.changed ], [ 200, false ]);
+    assert.strictEqual(state.patches.length, 1);
+  });
+});
+
+test('one restart: pod template without annotations gets the restart stamp and the defaults annotation together', function ( ) {
+  var state = with_envfrom(cluster(0));
+  delete state.d.spec.template.metadata.annotations;
+  return call(state, POD, DEFAULTS, 'POST', '/healthchecks/pod/tenant-a/adopt').then(function (r) {
+    assert.strictEqual(r.json.changed, true);
+    assert.strictEqual(state.patches.length, 1);
+    var a = state.d.spec.template.metadata.annotations;
+    assert.ok(a['updated-at']);
+    assert.strictEqual(a['ns.mdn.io/tenant-defaults'], DEFAULTS);
+    assert.deepStrictEqual(names(state), [ 'nightscout', 'pod-healthcheck' ]);
+  });
+});
+
+test('legacy mode: the defaults route adds only the defaults; the sidecar route still adds the sidecar', function ( ) {
+  var state = with_envfrom(cluster(0));
+  return call(state, { }, DEFAULTS, 'POST', '/tenant-defaults/tenant-a/adopt').then(function (r) {
+    assert.strictEqual(r.json.changed, true);
+    assert.deepStrictEqual(names(state), [ 'nightscout' ]);
+    assert.deepStrictEqual(sources(state), [ DEFAULTS + '?', 'tenant-a-secrets', 'tenant-a' ]);
+    return call(state, { }, DEFAULTS, 'POST', '/healthchecks/pod/tenant-a/adopt');
+  }).then(function (r) {
+    assert.strictEqual(r.json.changed, true);
+    assert.strictEqual(state.patches.length, 2);
+    assert.deepStrictEqual(names(state), [ 'nightscout', 'pod-healthcheck' ]);
+  });
+});
+
+test('defaults unset: the sidecar route adds only the sidecar, as before', function ( ) {
+  var state = with_envfrom(cluster(0));
+  return call(state, POD, '', 'POST', '/healthchecks/pod/tenant-a/adopt').then(function (r) {
+    assert.strictEqual(r.json.changed, true);
+    assert.strictEqual(state.patches.length, 1);
+    assert.deepStrictEqual(names(state), [ 'nightscout', 'pod-healthcheck' ]);
+    assert.deepStrictEqual(sources(state), [ 'tenant-a-secrets', 'tenant-a' ]);
+  });
+});
+
+test('one restart: pod mode with defaults, /sync/updates restarts, adopts both and sets the image in one guarded patch', function ( ) {
+  var state = with_envfrom(cluster(0));
+  return call(state, POD, DEFAULTS, 'POST', '/sync/updates', { type: 'MODIFIED', object: tenant_configmap( ) }).then(function (r) {
+    assert.strictEqual(r.status, 200);
+    assert.strictEqual(state.patches.length, 1);
+    assert.strictEqual(state.patches[0][0].op, 'test');
+    assert.deepStrictEqual(containers(state), [ 'nightscout=' + IMAGE, 'pod-healthcheck=busybox:1.36.1' ]);
+    assert.deepStrictEqual(sources(state), [ DEFAULTS + '?', 'tenant-a-secrets', 'tenant-a' ]);
+  });
+});
+
+test('legacy mode with defaults: /sync/updates restarts, adds the defaults and sets the image in one patch, no sidecar', function ( ) {
+  var state = with_envfrom(cluster(0));
+  return call(state, { }, DEFAULTS, 'POST', '/sync/updates', { type: 'MODIFIED', object: tenant_configmap( ) }).then(function (r) {
+    assert.strictEqual(r.status, 200);
+    assert.strictEqual(state.patches.length, 1);
+    assert.deepStrictEqual(containers(state), [ 'nightscout=' + IMAGE ]);
+    assert.deepStrictEqual(sources(state), [ DEFAULTS + '?', 'tenant-a-secrets', 'tenant-a' ]);
+  });
+});
+
+test('with defaults: fallback after the guarded patch keeps failing still restarts and sets the image', function ( ) {
+  var state = with_envfrom(cluster(2));
+  return call(state, POD, DEFAULTS, 'POST', '/sync/updates', { type: 'MODIFIED', object: tenant_configmap( ) }).then(function (r) {
+    assert.strictEqual(r.status, 200);
+    assert.strictEqual(state.patches.length, 3);
+    assert.deepStrictEqual(containers(state), [ 'nightscout=' + IMAGE ]);
+  });
+});
+
 (function run (i, failed) {
   if (i >= cases.length) {
     console.log(failed ? (failed + ' of ' + cases.length + ' failed') : ('all ' + cases.length + ' passed'));
