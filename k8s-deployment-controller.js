@@ -12,6 +12,7 @@ var dns = require('dns');
 var tenant_healthcheck = require('./lib/tenant-healthcheck');
 var nightscout_image = require('./lib/nightscout-image');
 var tenant_defaults = require('./lib/tenant-defaults');
+var tenant_requests = require('./lib/tenant-requests');
 var configmap_guard = require('./lib/configmap-guard');
 
 function configure (opts) {
@@ -23,6 +24,7 @@ function configure (opts) {
   var healthcheck = opts.healthcheck || tenant_healthcheck.config({ });
   // '' (off) unless MULTIENV_TENANT_DEFAULTS_CONFIGMAP is set
   var defaults_configmap = opts.tenant_defaults || '';
+  var adopt_requests = opts.tenant_requests || null;
 
   var server = restify.createServer(opts);
 
@@ -400,7 +402,7 @@ function configure (opts) {
   // including the fallback, so an image change is never dropped.
   function restart_deployment (name, deployment, extra_ops) {
     var extra = (body) => (extra_ops && body) ? extra_ops(body) : [ ];
-    if (healthcheck.style != 'pod' && !defaults_configmap) {
+    if (healthcheck.style != 'pod' && !defaults_configmap && !adopt_requests) {
       return patch_deployment(name, [ tenant_healthcheck.restart_op( ) ].concat(extra(deployment)));
     }
     var last;
@@ -420,29 +422,35 @@ function configure (opts) {
   }
 
   // One restart that also brings this tenant Deployment everything switched
-  // on that it lacks: the pod-healthcheck sidecar (when `sidecar`) and the
-  // site defaults source (when MULTIENV_TENANT_DEFAULTS_CONFIGMAP is set).
+  // on that it lacks: the pod-healthcheck sidecar (when `sidecar`), the site
+  // defaults source (when MULTIENV_TENANT_DEFAULTS_CONFIGMAP is set) and the
+  // controller's own requests (when MULTIENV_TENANT_REQUESTS_ADOPT is 1).
   // Guarded by the resourceVersion when it changes more than the restart
-  // stamp.  With the defaults unset and no sidecar wanted this is the plain
-  // restart, as before.
+  // stamp.  With all of them off this is the plain restart, as before.
   function restart_with_pending (body, name, sidecar) {
     var m = missing_ops(body, name, sidecar);
-    var ops = tenant_defaults.with_restart(body, tenant_healthcheck.restart_ops(body), m.defaults, m.defaults.length ? defaults_configmap : '').concat(m.sidecar);
-    return (m.sidecar.length || m.defaults.length) ? tenant_healthcheck.guard(body, ops) : ops;
+    var ops = tenant_defaults.with_restart(body, tenant_healthcheck.restart_ops(body), m.defaults, m.defaults.length ? defaults_configmap : '').concat(m.requests, m.sidecar);
+    return any_missing(m) ? tenant_healthcheck.guard(body, ops) : ops;
+  }
+
+  function any_missing (m) {
+    return !!(m.sidecar.length || m.defaults.length || m.requests.length);
   }
 
   function missing_ops (body, name, sidecar) {
+    var tenant = tenant_healthcheck.is_tenant_deployment(body, name);
     return {
-      sidecar: (sidecar && tenant_healthcheck.is_tenant_deployment(body, name)) ? tenant_healthcheck.adopt_ops(body, healthcheck) : [ ],
+      requests: tenant ? tenant_requests.adopt_ops(body, adopt_requests) : [ ],
+      sidecar: (sidecar && tenant) ? tenant_healthcheck.adopt_ops(body, healthcheck) : [ ],
       defaults: defaults_configmap ? tenant_defaults.adopt_ops(body, defaults_configmap) : [ ]
     };
   }
 
   // The same, but [ ] (no patch, no restart) when nothing is missing: the
-  // adopt routes, so that either one adopts both in a single restart.
+  // adopt routes, so that either one adopts all of it in a single restart.
   function pending_ops (body, name, sidecar) {
     var m = missing_ops(body, name, sidecar);
-    return (m.sidecar.length || m.defaults.length) ? restart_with_pending(body, name, sidecar) : [ ];
+    return any_missing(m) ? restart_with_pending(body, name, sidecar) : [ ];
   }
 
   function k8s_status (err) {
@@ -837,8 +845,8 @@ function configure (opts) {
 
   server.get('/healthchecks/pod/:name/assigned/podIP/:ip', assigned_ip_name_health_check);
   server.post('/healthchecks/pod/:name/adopt', function (req, res, next) {
-    // Also adds the site defaults when MULTIENV_TENANT_DEFAULTS_CONFIGMAP is
-    // set and the site lacks them: one patch, one restart.
+    // Also brings the site defaults and the requests when they are switched
+    // on and the site lacks them: one patch, one restart.
     patch_sidecar(req, res, next, function (body, name) {
       return pending_ops(body, name, true);
     });
@@ -990,6 +998,9 @@ if (!module.parent) {
   };
   console.log('tenant healthcheck', JSON.stringify(tenant_healthcheck.describe(config.healthcheck)));
   console.log('tenant defaults', JSON.stringify(tenant_defaults.describe(config.tenant_defaults)));
+  // existing tenants follow the requests above; null = off
+  config.tenant_requests = tenant_requests.config(process.env, config.requests, config.limits);
+  console.log('tenant requests to adopt', JSON.stringify(config.tenant_requests));
   var boot = require('bootevent')( );
   boot.acquire(function k8s (ctx, next) {
     var my = this;
