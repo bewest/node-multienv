@@ -147,6 +147,18 @@ When the settings take effect:
 
 Tests: `npm test` (runs `node --test`, needs Node >= 16.17).
 
+## `k8s-deployment-controller.js`: requests of existing tenants
+
+`MULTIENV_TENANT_REQUESTS_CPU` and `MULTIENV_TENANT_REQUESTS_MEMORY` are used
+when a tenant's Deployment is created. With `MULTIENV_TENANT_REQUESTS_ADOPT=1`
+(off by default) an existing tenant whose requests differ gets them too: at
+the next restart the controller makes, or by either adopt route below, in the
+same single patch and restart as the sidecar and the site defaults. Turning it
+on restarts nothing. Limits and other requests are never changed. Quantities
+are compared by value (`1024Mi` is `1Gi`). A value that isn't a quantity, or
+is over its limit, stops the controller at boot. To go back, set the old
+values and adopt again.
+
 ## `k8s-deployment-controller.js`: site defaults ConfigMap
 
 Optional, off by default. Env `MULTIENV_TENANT_DEFAULTS_CONFIGMAP` on the
@@ -206,7 +218,7 @@ removes the configured name and the one recorded in the pod-template
 annotation, so it also works after the flag is turned off. To rename the
 ConfigMap, `DELETE` with the old name configured before changing it.
 
-Either `POST` adopts both in one restart: `/healthchecks/pod/<tenant>/adopt`
+Either `POST` adopts everything in one restart: `/healthchecks/pod/<tenant>/adopt`
 also adds the defaults source when the flag is set, and
 `/tenant-defaults/<tenant>/adopt` also adds the sidecar when
 `MULTIENV_TENANT_HEALTHCHECK=pod`. The other route then answers
